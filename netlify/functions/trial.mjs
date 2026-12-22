@@ -1,4 +1,5 @@
-import crypto from "node:crypto";
+import { getDatabase } from "@netlify/database";
+import { isValidSignature } from "../../lib/trial-keys.mjs";
 
 export default async (req) => {
   const url = new URL(req.url);
@@ -22,16 +23,26 @@ export default async (req) => {
     return new Response("Trial access revoked.", { status: 403 });
   }
 
-  const secret = process.env.TRIAL_SECRET || "";
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${token}:${exp}`)
-    .digest("hex");
+  const secret = process.env.TRIAL_SECRET;
+  if (!secret) {
+    return new Response("Missing TRIAL_SECRET.", { status: 500 });
+  }
 
-  const a = Buffer.from(sig, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  if (!isValidSignature(secret, token, exp, sig)) {
     return new Response("Unauthorized.", { status: 401 });
+  }
+
+  // Links signed outside the /keys page have no row here and stay valid until they expire.
+  // If revocations can't be read, refuse rather than serve a key that may be revoked.
+  try {
+    const { sql } = getDatabase();
+    const [key] = await sql`SELECT revoked_at FROM trial_keys WHERE token = ${token}`;
+    if (key?.revoked_at) {
+      return new Response("Trial access revoked.", { status: 403 });
+    }
+  } catch (error) {
+    console.error("Could not check whether the key is revoked:", error.cause?.message ?? error.name);
+    return new Response("Trial temporarily unavailable.", { status: 503 });
   }
 
   const upstreamUrl = process.env.TRIAL_M3U_URL;

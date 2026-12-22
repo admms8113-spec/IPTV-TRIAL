@@ -1,0 +1,9 @@
+{
+  "name": "iptv-trial",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/access": "^0.1.1",
+    "@netlify/database": "^2.0.6"
+  }
+}
